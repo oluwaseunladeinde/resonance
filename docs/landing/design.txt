@@ -1,0 +1,19 @@
+Here's my plan for the landing page:
+Page Structure & Sections
+
+1. Navbar — Logo + nav links + CTA button
+2. Hero — Bold headline, subheadline, primary CTA, and a mock "live call" UI visual
+3. How It Works — 3-step visual flow (Import → AI Calls → Interview Scheduled)
+4. Features — 6 feature cards (voice screening, auto-scheduling, multilingual, transcripts, ATS integration, analytics)
+5. Social Proof — Testimonials + stats bar (calls made, time saved, etc.)
+6. Pricing — 3 tiers (Starter, Pro, Enterprise)
+7. FAQ — Accordion with common questions
+8. Footer — Links, socials, legal
+
+Tech & Design Decisions
+- Framework: Next.js 14 with App Router
+- Styling: Tailwind CSS
+- Animations: Framer Motion for scroll reveals
+- Icons: Lucide React
+- Design vibe: Dark, modern SaaS — deep navy/slate background, electric blue + violet gradient accents, clean sans-serif typography (Inter)
+- Components: All in a single page.tsx for simplicity, with a few extracted components (Navbar, HeroVisual, PricingCard)
