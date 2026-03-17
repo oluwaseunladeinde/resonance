@@ -18,11 +18,11 @@ const dmMono = DM_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'ScreenAI — AI Recruiter Voice Agent',
+  title: 'Resonance — AI Recruiter Voice Agent',
   description: 'Import candidates. AI calls them. Interviews scheduled. ScreenAI automates your entire initial screening process with intelligent voice agents.',
   keywords: 'AI recruiter, voice agent, automated screening, HR tech, candidate screening, interview scheduling',
   openGraph: {
-    title: 'ScreenAI — AI Recruiter Voice Agent',
+    title: 'Resonance — AI Recruiter Voice Agent',
     description: 'Import candidates. AI calls them. Interviews scheduled.',
     type: 'website',
   },

@@ -20,6 +20,7 @@ import { AppSidebar } from '@/components/dashboard/app-sidebar'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { Separator } from '@/components/ui/separator'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { DashboardBreadcrumb } from '@/components/dashboard/shared/breadcrumb'
 
 const SIDEBAR_COOKIE_NAME = 'sidebar_state'
 
@@ -75,7 +76,7 @@ export default async function DashboardLayout({
                 transition-colors duration-150 rounded-lg"
                         />
                         <Separator orientation="vertical" className="h-5 bg-[#E5E7EB]" />
-                        <span className="text-sm font-semibold text-[#111827]">Home</span>
+                        <DashboardBreadcrumb />
                     </div>
 
                     {/* Right: user avatar */}

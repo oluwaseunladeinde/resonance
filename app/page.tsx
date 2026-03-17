@@ -10,6 +10,7 @@ import Navbar from '@/components/navbar'
 import HeroVisual from '@/components/hero-visual'
 import PricingCard from '@/components/pricing-card'
 import Link from 'next/link'
+import { ResonanceLogo } from '@/components/icons/logo'
 
 // ─── DATA ──────────────────────────────────────────────────────────────────────
 
@@ -373,10 +374,11 @@ export default function Home() {
           <div className="grid md:grid-cols-5 gap-10 mb-12">
             <div className="md:col-span-2">
               <div className="flex items-center gap-2.5 mb-4">
-                <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white"
+                <ResonanceLogo />
+                {/* <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white"
                   style={{ background: 'linear-gradient(135deg, #7C3AED, #4F46E5)' }}>
                   <span className="font-extrabold text-sm">R</span>
-                </div>
+                </div> */}
                 <span className="font-extrabold text-xl text-[#111827]">Resonance</span>
               </div>
               <p className="text-[#6B7280] text-sm leading-relaxed max-w-xs">AI-powered voice agents that automate candidate screening, interview scheduling, and scoring.</p>
