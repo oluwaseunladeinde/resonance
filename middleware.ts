@@ -18,6 +18,7 @@ const isPublicRoute = createRouteMatcher([
     '/sign-in(.*)',               // Clerk hosted sign-in
     '/sign-up(.*)',               // Clerk hosted sign-up
     '/api/webhooks/clerk(.*)',    // Clerk webhook — must never be gated
+    '/interview(.*)',             // Interview portal — public link, no auth required
 ])
 
 export default clerkMiddleware(async (auth, req) => {
