@@ -46,21 +46,61 @@ export type ChatMessage = {
 
 export type WaveformLevel = number   // 0–1, driven by AnalyserNode
 
-// ─── Web Speech API type shim ────────────────────────────────────────────────
+// ─── Web Speech API type shim ─────────────────────────────────────────────────
+// SpeechRecognition is a browser API that TypeScript doesn't fully type in all
+// configurations. We define our own minimal interface here so the file compiles
+// regardless of which @types/web version is installed, and augment Window with
+// the webkit-prefixed variant used by Chrome/Edge.
+
+interface ISpeechRecognitionEvent {
+    resultIndex: number
+    results: {
+        length: number
+        [index: number]: {
+            isFinal: boolean
+            [index: number]: { transcript: string }
+        }
+    }
+}
+
+interface ISpeechRecognitionErrorEvent {
+    error: string
+}
+
+interface ISpeechRecognition extends EventTarget {
+    continuous: boolean
+    interimResults: boolean
+    lang: string
+    maxAlternatives: number
+    start(): void
+    stop(): void
+    abort(): void
+    onstart: ((this: ISpeechRecognition, ev: Event) => void) | null
+    onend: ((this: ISpeechRecognition, ev: Event) => void) | null
+    onresult: ((this: ISpeechRecognition, ev: ISpeechRecognitionEvent) => void) | null
+    onerror: ((this: ISpeechRecognition, ev: ISpeechRecognitionErrorEvent) => void) | null
+}
+
+interface ISpeechRecognitionConstructor {
+    new(): ISpeechRecognition
+}
+
 declare global {
     interface Window {
-        SpeechRecognition: typeof SpeechRecognition
-        webkitSpeechRecognition: typeof SpeechRecognition
+        SpeechRecognition: ISpeechRecognitionConstructor | undefined
+        webkitSpeechRecognition: ISpeechRecognitionConstructor | undefined
     }
 }
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
 export function useInterviewAgent({
+    interviewId,
     candidateName,
     jobTitle,
     jobDescription,
 }: {
+    interviewId: string
     candidateName: string
     jobTitle: string
     jobDescription: string | null
@@ -83,7 +123,7 @@ export function useInterviewAgent({
     const analyserRef = useRef<AnalyserNode | null>(null)
     const questionsRef = useRef<InterviewQuestion[]>([])
     const questionIndexRef = useRef(0)
-    const recognitionRef = useRef<SpeechRecognition | null>(null)
+    const recognitionRef = useRef<ISpeechRecognition | null>(null)
     const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const animFrameRef = useRef<number>(0)
     const isMutedRef = useRef(false)   // sync ref for mic track toggle
@@ -96,6 +136,31 @@ export function useInterviewAgent({
         const t = setInterval(() => setCallSeconds(s => s + 1), 1000)
         return () => clearInterval(t)
     }, [status])
+
+    // ── Submit completed interview to server ─────────────────────────────────────
+    const submitComplete = useCallback(async (
+        finalMessages: ChatMessage[],
+        durationSecs: number,
+    ) => {
+        try {
+            await fetch(`/api/interview/${interviewId}/complete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    transcript: finalMessages
+                        .filter(m => !m.partial)
+                        .map(m => ({ speaker: m.speaker, text: m.text })),
+                    callDurationSecs: durationSecs,
+                    candidateName,
+                    jobTitle,
+                    jobDescription,
+                }),
+            })
+        } catch (err) {
+            // Non-fatal — session still shows as ended to the candidate
+            console.error('[submitComplete] failed:', err)
+        }
+    }, [interviewId, candidateName, jobTitle, jobDescription])
 
     // ── Chat helpers ───────────────────────────────────────────────────────────
     const pushMessage = useCallback((
@@ -198,7 +263,9 @@ export function useInterviewAgent({
     // ── Listen for candidate answer ────────────────────────────────────────────
     const listenForAnswer = useCallback((): Promise<void> => {
         return new Promise(resolve => {
-            const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition
+            const SR: ISpeechRecognitionConstructor | undefined =
+                window.SpeechRecognition ?? window.webkitSpeechRecognition
+
             if (!SR) {
                 // Browser doesn't support SpeechRecognition — skip listening
                 setTimeout(resolve, 3000)
@@ -207,7 +274,7 @@ export function useInterviewAgent({
 
             setStatus('listening')
 
-            const rec = new SR()
+            const rec: ISpeechRecognition = new SR()
             recognitionRef.current = rec
             rec.continuous = true
             rec.interimResults = true
@@ -230,7 +297,7 @@ export function useInterviewAgent({
                 resetSilence()
             }
 
-            rec.onresult = (e) => {
+            rec.onresult = (e: ISpeechRecognitionEvent) => {
                 resetSilence()
                 let interim = ''
                 for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -254,7 +321,7 @@ export function useInterviewAgent({
                 resolve()
             }
 
-            rec.onerror = (e) => {
+            rec.onerror = (e: ISpeechRecognitionErrorEvent) => {
                 console.warn('[SpeechRecognition] error:', e.error)
                 if (partialMsgId) updateMessage(partialMsgId, finalText.trim() || '(mic error)', false)
                 resolve()
@@ -285,6 +352,11 @@ export function useInterviewAgent({
                 `You did great! Your responses will be reviewed and you'll hear back soon. ` +
                 `Have a wonderful day!`
             )
+            // Capture current state for submission
+            setMessages(prev => {
+                submitComplete(prev, callSeconds)
+                return prev
+            })
             setStatus('ended')
             return
         }
@@ -296,7 +368,7 @@ export function useInterviewAgent({
         await speakText(q.text)
         if (!isEndedRef.current) await listenForAnswer()
         if (!isEndedRef.current) advanceToNext()
-    }, [speakText, listenForAnswer, candidateName])
+    }, [speakText, listenForAnswer, candidateName, submitComplete, callSeconds])
 
     // ── Start the entire interview ─────────────────────────────────────────────
     const startInterview = useCallback(async () => {
@@ -370,8 +442,18 @@ export function useInterviewAgent({
         audioContextRef.current?.close().catch(() => { })
 
         stopWaveform()
+
+        // Submit transcript + generate summary
+        setMessages(prev => {
+            setCallSeconds(secs => {
+                submitComplete(prev, secs)
+                return secs
+            })
+            return prev
+        })
+
         setStatus('ended')
-    }, [stopWaveform])
+    }, [stopWaveform, submitComplete])
 
     // ── Toggle mute ───────────────────────────────────────────────────────────
     const toggleMute = useCallback(() => {

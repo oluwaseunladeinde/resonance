@@ -20,6 +20,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 const MURF_ENDPOINT = 'https://us-east.api.murf.ai/v1/speech/stream'
+const MURF_ENDPOINT_II = 'https://global.api.murf.ai/v1/speech/stream'
 
 export async function POST(req: NextRequest) {
     const apiKey = process.env.MURF_API_KEY
