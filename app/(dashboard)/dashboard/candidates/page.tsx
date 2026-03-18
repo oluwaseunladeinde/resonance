@@ -1,32 +1,25 @@
 /**
  * app/(dashboard)/candidates/page.tsx
  * ---------------------------------------------------------------------------
- * Candidate pipeline — shows all candidates across all jobs with status,
- * score, and quick-action buttons. Filterable by status and job.
+ * Candidate pipeline — reads real candidates from the DB for the signed-in
+ * recruiter, with status badges, score badges, and links to detail pages.
  */
 
 import { auth } from '@clerk/nextjs/server'
 import { redirect } from 'next/navigation'
+import { syncUser } from '@/lib/actions/sync-user'
+import { db } from '@/lib/db'
+import { candidates, jobs } from '@/lib/db/schema'
+import { eq, desc } from 'drizzle-orm'
 import {
-    Users, Phone, CalendarCheck, CheckCircle2,
-    Clock, Search, Filter, Upload, MoreHorizontal,
-    Star, XCircle, AlertCircle,
+    Phone, CalendarCheck, CheckCircle2, Clock,
+    Search, Filter, Upload, MoreHorizontal,
+    Star, XCircle, AlertCircle, Users,
 } from 'lucide-react'
 import Link from 'next/link'
 import { PageShell } from '@/components/dashboard/shared/page-shell'
 
-// ─── Placeholder candidates ───────────────────────────────────────────────────
-const CANDIDATES = [
-    { id: 'c1', name: 'Sarah Johnson', email: 'sarah.j@email.com', job: 'Senior Software Engineer', status: 'scheduled' as const, score: 87, time: '2 min ago' },
-    { id: 'c2', name: 'Mark Davis', email: 'mark.d@email.com', job: 'Product Manager', status: 'scheduled' as const, score: 79, time: '15 min ago' },
-    { id: 'c3', name: 'Aisha Okonkwo', email: 'aisha.o@email.com', job: 'UX Designer', status: 'screened' as const, score: 91, time: '1 hr ago' },
-    { id: 'c4', name: 'James Thornton', email: 'james.t@email.com', job: 'Senior Software Engineer', status: 'screened' as const, score: 62, time: '2 hrs ago' },
-    { id: 'c5', name: 'Priya Mehta', email: 'priya.m@email.com', job: 'Data Analyst', status: 'calling' as const, score: null, time: 'Just now' },
-    { id: 'c6', name: 'Carlos Rivera', email: 'carlos.r@email.com', job: 'Sales Development Rep', status: 'pending' as const, score: null, time: '3 hrs ago' },
-    { id: 'c7', name: 'Emma Williams', email: 'emma.w@email.com', job: 'Product Manager', status: 'pending' as const, score: null, time: '4 hrs ago' },
-    { id: 'c8', name: 'Raj Patel', email: 'raj.p@email.com', job: 'Senior Software Engineer', status: 'rejected' as const, score: 41, time: '1 day ago' },
-    { id: 'c9', name: 'Lisa Chen', email: 'lisa.c@email.com', job: 'Data Analyst', status: 'no_answer' as const, score: null, time: '1 day ago' },
-]
+// ─── Status config ────────────────────────────────────────────────────────────
 
 const STATUS_CONFIG = {
     scheduled: { label: 'Interview Scheduled', icon: CalendarCheck, bg: 'bg-emerald-50', text: 'text-emerald-700', dot: 'bg-emerald-400' },
@@ -35,10 +28,12 @@ const STATUS_CONFIG = {
     pending: { label: 'Pending', icon: Clock, bg: 'bg-amber-50', text: 'text-amber-700', dot: 'bg-amber-400' },
     rejected: { label: 'Not Progressed', icon: XCircle, bg: 'bg-[#F3F4F6]', text: 'text-[#6B7280]', dot: 'bg-[#9CA3AF]' },
     no_answer: { label: 'No Answer', icon: AlertCircle, bg: 'bg-orange-50', text: 'text-orange-700', dot: 'bg-orange-400' },
-}
+} as const
+
+type CandidateStatus = keyof typeof STATUS_CONFIG
 
 function ScoreBadge({ score }: { score: number | null }) {
-    if (score === null) return <span className="text-xs text-[#9CA3AF]">Pending</span>
+    if (score === null) return <span className="text-xs text-[#9CA3AF]">—</span>
     const color = score >= 80 ? 'text-emerald-600 bg-emerald-50'
         : score >= 60 ? 'text-amber-600 bg-amber-50'
             : 'text-red-600 bg-red-50'
@@ -50,16 +45,62 @@ function ScoreBadge({ score }: { score: number | null }) {
     )
 }
 
-export default async function CandidatesPage() {
-    const { userId } = await auth()
-    if (!userId) redirect('/sign-in')
+// ─── Page ─────────────────────────────────────────────────────────────────────
 
-    const byStatus = (s: string) => CANDIDATES.filter(c => c.status === s).length
+export default async function CandidatesPage() {
+    const { userId: clerkId } = await auth()
+    if (!clerkId) redirect('/sign-in')
+
+    // Resolve internal user id
+    const user = await syncUser()
+    if (!user) redirect('/sign-in')
+
+    // Fetch all candidates for this recruiter, joined with their job title
+    // and their most recent screening score
+    const rows = await db
+        .select({
+            id: candidates.id,
+            name: candidates.name,
+            email: candidates.email,
+            status: candidates.status,
+            createdAt: candidates.createdAt,
+            jobTitle: jobs.title,
+        })
+        .from(candidates)
+        .innerJoin(jobs, eq(candidates.jobId, jobs.id))
+        .where(eq(candidates.userId, user.id))
+        .orderBy(desc(candidates.createdAt))
+
+    // Fetch scores separately — one per candidate (most recent screening)
+    // We do this in one round-trip using a subquery approach via raw aggregation
+    // For simplicity here we do it per candidate using a map lookup from the
+    // screenings table. We'll fetch all screenings for this user's candidates.
+    const { screenings } = await import('@/lib/db/schema')
+    const { sql, inArray } = await import('drizzle-orm')
+
+    let scoreMap: Record<string, number | null> = {}
+    if (rows.length > 0) {
+        const candidateIds = rows.map(r => r.id)
+        const screeningRows = await db
+            .selectDistinctOn([screenings.candidateId], {
+                candidateId: screenings.candidateId,
+                score: screenings.score,
+            })
+            .from(screenings)
+            .where(inArray(screenings.candidateId, candidateIds))
+            .orderBy(screenings.candidateId, desc(screenings.updatedAt))
+
+        for (const s of screeningRows) {
+            scoreMap[s.candidateId] = s.score
+        }
+    }
+
+    const byStatus = (s: string) => rows.filter(c => c.status === s).length
 
     return (
         <PageShell
             title="Candidates"
-            subtitle={`${CANDIDATES.length} total across all jobs`}
+            subtitle={`${rows.length} total across all jobs`}
             cta={
                 <Link
                     href="/dashboard/candidates/import"
@@ -74,7 +115,7 @@ export default async function CandidatesPage() {
         >
             {/* ── Status summary pills ───────────────────────────────────────── */}
             <div className="flex flex-wrap gap-3">
-                {(Object.keys(STATUS_CONFIG) as (keyof typeof STATUS_CONFIG)[]).map(key => {
+                {(Object.keys(STATUS_CONFIG) as CandidateStatus[]).map(key => {
                     const { label, bg, text, dot } = STATUS_CONFIG[key]
                     const count = byStatus(key)
                     return (
@@ -113,69 +154,87 @@ export default async function CandidatesPage() {
             <div className="bg-white rounded-2xl border border-[#E5E7EB] overflow-hidden"
                 style={{ boxShadow: '0 1px 4px rgba(0,0,0,0.05)' }}>
 
-                {/* Header */}
-                <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto] gap-4 items-center
-          px-6 py-3 border-b border-[#F3F4F6] bg-[#F9FAFB]">
-                    {['', 'Candidate', 'Job', 'Status', 'Score', ''].map((h, i) => (
-                        <p key={i} className="text-[11px] font-bold text-[#9CA3AF] uppercase tracking-wide">{h}</p>
-                    ))}
-                </div>
-
-                {/* Rows */}
-                {CANDIDATES.map((c, idx) => {
-                    const cfg = STATUS_CONFIG[c.status]
-                    return (
-                        <div key={c.id}
-                            className={`grid grid-cols-[auto_1fr_auto_auto_auto_auto] gap-4 items-center
-                px-6 py-4 hover:bg-[#F9FAFB] transition-colors duration-150
-                ${idx < CANDIDATES.length - 1 ? 'border-b border-[#F3F4F6]' : ''}`}
-                        >
-                            {/* Avatar */}
-                            <div
-                                className="w-9 h-9 rounded-full flex items-center justify-center
-                  text-white text-xs font-bold shrink-0"
-                                style={{ background: 'linear-gradient(135deg, #7C3AED, #4F46E5)' }}
-                            >
-                                {c.name.split(' ').map(w => w[0]).join('').slice(0, 2)}
-                            </div>
-
-                            {/* Name + email */}
-                            <div className="min-w-0">
-                                <p className="font-semibold text-[#111827] text-sm truncate">{c.name}</p>
-                                <p className="text-xs text-[#9CA3AF] truncate">{c.email}</p>
-                            </div>
-
-                            {/* Job */}
-                            <p className="text-xs text-[#6B7280] truncate max-w-[140px] hidden md:block">
-                                {c.job}
-                            </p>
-
-                            {/* Status badge */}
-                            <div className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1
-                rounded-full text-xs font-semibold ${cfg.bg} ${cfg.text}`}>
-                                <div className={`w-1.5 h-1.5 rounded-full ${cfg.dot}
-                  ${c.status === 'calling' ? 'animate-pulse' : ''}`} />
-                                {cfg.label}
-                            </div>
-
-                            {/* Score */}
-                            <ScoreBadge score={c.score} />
-
-                            {/* Actions */}
-                            <div className="flex items-center gap-1">
-                                <Link href={`/dashboard/candidates/${c.id}`}
-                                    className="text-xs font-semibold text-[#6C47FF] hover:text-[#5835EE]
-                    px-2.5 py-1.5 rounded-lg hover:bg-[#EEF0FF] transition-all">
-                                    View
-                                </Link>
-                                <button className="w-7 h-7 rounded-lg flex items-center justify-center
-                  text-[#9CA3AF] hover:text-[#374151] hover:bg-[#F3F4F6] transition-all">
-                                    <MoreHorizontal className="w-4 h-4" />
-                                </button>
-                            </div>
+                {rows.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-16 text-center px-6">
+                        <div className="w-14 h-14 rounded-2xl bg-[#EEF0FF] flex items-center justify-center mb-4">
+                            <Users className="w-7 h-7 text-[#6C47FF]" />
                         </div>
-                    )
-                })}
+                        <h3 className="text-base font-bold text-[#111827] mb-1">No candidates yet</h3>
+                        <p className="text-sm text-[#9CA3AF] max-w-xs">
+                            Candidates will appear here once they're imported or complete an AI screening interview.
+                        </p>
+                    </div>
+                ) : (
+                    <>
+                        {/* Header */}
+                        <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto] gap-4 items-center
+              px-6 py-3 border-b border-[#F3F4F6] bg-[#F9FAFB]">
+                            {['', 'Candidate', 'Job', 'Status', 'Score', ''].map((h, i) => (
+                                <p key={i} className="text-[11px] font-bold text-[#9CA3AF] uppercase tracking-wide">{h}</p>
+                            ))}
+                        </div>
+
+                        {/* Rows */}
+                        {rows.map((c, idx) => {
+                            const statusKey = (STATUS_CONFIG[c.status as CandidateStatus]
+                                ? c.status as CandidateStatus
+                                : 'pending')
+                            const cfg = STATUS_CONFIG[statusKey]
+                            const score = scoreMap[c.id] ?? null
+                            return (
+                                <div key={c.id}
+                                    className={`grid grid-cols-[auto_1fr_auto_auto_auto_auto] gap-4 items-center
+                    px-6 py-4 hover:bg-[#F9FAFB] transition-colors duration-150
+                    ${idx < rows.length - 1 ? 'border-b border-[#F3F4F6]' : ''}`}
+                                >
+                                    {/* Avatar */}
+                                    <div
+                                        className="w-9 h-9 rounded-full flex items-center justify-center
+                      text-white text-xs font-bold shrink-0"
+                                        style={{ background: 'linear-gradient(135deg, #7C3AED, #4F46E5)' }}
+                                    >
+                                        {c.name.split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase()}
+                                    </div>
+
+                                    {/* Name + email */}
+                                    <div className="min-w-0">
+                                        <p className="font-semibold text-[#111827] text-sm truncate">{c.name}</p>
+                                        <p className="text-xs text-[#9CA3AF] truncate">{c.email}</p>
+                                    </div>
+
+                                    {/* Job */}
+                                    <p className="text-xs text-[#6B7280] truncate max-w-[140px] hidden md:block">
+                                        {c.jobTitle}
+                                    </p>
+
+                                    {/* Status badge */}
+                                    <div className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1
+                    rounded-full text-xs font-semibold ${cfg.bg} ${cfg.text}`}>
+                                        <div className={`w-1.5 h-1.5 rounded-full ${cfg.dot}
+                      ${c.status === 'calling' ? 'animate-pulse' : ''}`} />
+                                        {cfg.label}
+                                    </div>
+
+                                    {/* Score */}
+                                    <ScoreBadge score={score} />
+
+                                    {/* Actions */}
+                                    <div className="flex items-center gap-1">
+                                        <Link href={`/dashboard/candidates/${c.id}`}
+                                            className="text-xs font-semibold text-[#6C47FF] hover:text-[#5835EE]
+                        px-2.5 py-1.5 rounded-lg hover:bg-[#EEF0FF] transition-all">
+                                            View
+                                        </Link>
+                                        <button className="w-7 h-7 rounded-lg flex items-center justify-center
+                      text-[#9CA3AF] hover:text-[#374151] hover:bg-[#F3F4F6] transition-all">
+                                            <MoreHorizontal className="w-4 h-4" />
+                                        </button>
+                                    </div>
+                                </div>
+                            )
+                        })}
+                    </>
+                )}
             </div>
         </PageShell>
     )

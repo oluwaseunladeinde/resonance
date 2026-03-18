@@ -15,9 +15,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { LucideIcon } from 'lucide-react'
-import {
-    SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem,
-} from '@/components/ui/sidebar'
+import { SidebarGroup, SidebarMenu, SidebarMenuItem } from '@/components/ui/sidebar'
 
 interface NavItem {
     title: string
@@ -31,34 +29,42 @@ export function SidebarNav({ items }: { items: NavItem[] }) {
 
     return (
         <SidebarGroup className="p-0">
-            <SidebarMenu className="gap-0.5">
+            <SidebarMenu className="gap-0">
                 {items.map((item) => {
                     const isActive = item.exact
                         ? pathname === item.href
                         : pathname === item.href || pathname.startsWith(item.href + '/')
 
                     return (
-                        <SidebarMenuItem key={item.href}>
-                            <SidebarMenuButton
-                                asChild
-                                isActive={isActive}
-                                tooltip={item.title}
+                        <SidebarMenuItem key={item.href} className="relative">
+                            {/* Active right-border indicator — absolutely positioned on the right edge */}
+                            {isActive && (
+                                <div
+                                    className="absolute right-0 top-1 bottom-1 w-0.75 rounded-l-full"
+                                    style={{ background: '#6C47FF' }}
+                                />
+                            )}
+
+                            <Link
+                                href={item.href}
                                 className={`
-                  h-10 px-3 rounded-xl font-medium text-sm transition-all duration-150
+                  flex items-center gap-3 h-10 px-3 mx-1 rounded-md text-sm
+                  transition-colors duration-150 select-none outline-none
                   ${isActive
-                                        ? 'bg-[#EEF0FF] text-brand font-semibold'
-                                        : 'text-[#374151] hover:bg-[#F3F4F6] hover:text-[#111827]'
+                                        ? 'bg-[#F5F3FF] text-[#6C47FF] font-semibold'
+                                        : 'text-[#6B7280] font-medium hover:bg-[#F3F4F6] hover:text-[#111827]'
                                     }
                 `}
                             >
-                                <Link href={item.href} className="flex items-center gap-3">
-                                    <item.icon
-                                        className={`w-4.5 h-4.5 shrink-0 ${isActive ? 'text-brand' : 'text-[#6B7280]'
-                                            }`}
-                                    />
-                                    <span className="truncate">{item.title}</span>
-                                </Link>
-                            </SidebarMenuButton>
+                                <item.icon
+                                    className={`w-4.5 h-4.5 shrink-0 transition-colors duration-150 ${isActive ? 'text-[#6C47FF]' : 'text-[#9CA3AF] group-hover:text-[#374151]'
+                                        }`}
+                                />
+                                {/* Label hidden when sidebar collapses to icon-only */}
+                                <span className="truncate group-data-[collapsible=icon]:hidden">
+                                    {item.title}
+                                </span>
+                            </Link>
                         </SidebarMenuItem>
                     )
                 })}
