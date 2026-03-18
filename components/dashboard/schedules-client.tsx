@@ -60,7 +60,14 @@ interface SchedulesClientProps {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function getInitials(name: string): string {
-    return name.trim().split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()
+    return name.trim().split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase()
+}
+
+function getInitials2(name: string): string {
+    const parts = name.trim().split(/\s+/).filter(Boolean)
+    return parts.length >= 2
+        ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+        : parts[0].slice(0, 2).toUpperCase()
 }
 
 // Derive a colour from name initials for avatars
