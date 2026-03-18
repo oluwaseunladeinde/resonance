@@ -37,6 +37,7 @@ type CandidateRow = {
     email: string
     jobId: string
     status: string
+    interviewType: string
     createdAt: string
 }
 
@@ -91,18 +92,12 @@ function fmtDate(iso: string): string {
 }
 
 function fmtDuration(secs: number | null): string {
-    if (!secs) return '—'
+    if (secs == null) return '—'
     const m = Math.floor(secs / 60)
     const s = secs % 60
     return `${m}m ${String(s).padStart(2, '0')}s`
 }
 
-// Derive interview "type" from candidate notes / status (placeholder logic)
-// In a real system this would be a column. We derive it for display.
-function deriveType(candidateId: string): 'Screening' | 'Technical' | 'HR / Final' {
-    const n = candidateId.charCodeAt(0) % 3
-    return n === 0 ? 'Screening' : n === 1 ? 'Technical' : 'HR / Final'
-}
 
 const TYPE_COLOURS: Record<string, { bg: string; text: string }> = {
     'Screening': { bg: 'bg-blue-50', text: 'text-blue-700' },
@@ -210,10 +205,10 @@ export function SchedulesClient({ jobs, candidateRows, screeningRows }: Schedule
         )
     }, [jobCandidates, search])
 
-    // Apply type filter (derive from candidateId for now)
+    // Apply type filter (use real interviewType from server)
     const typeFiltered = useMemo(() => {
         if (selectedType === 'all') return searchFiltered
-        return searchFiltered.filter(c => deriveType(c.id) === selectedType)
+        return searchFiltered.filter(c => c.interviewType === selectedType)
     }, [searchFiltered, selectedType])
 
     // Invited panel — all type-filtered candidates
@@ -312,6 +307,7 @@ export function SchedulesClient({ jobs, candidateRows, screeningRows }: Schedule
                     {search && (
                         <button
                             onClick={() => setSearch('')}
+                            aria-label="Clear search"
                             className="absolute right-3 top-1/2 -translate-y-1/2 text-[#9CA3AF]
                 hover:text-[#374151] transition-colors"
                         >
@@ -413,7 +409,7 @@ export function SchedulesClient({ jobs, candidateRows, screeningRows }: Schedule
                             </div>
                         ) : (
                             invitedCandidates.map(c => {
-                                const type = deriveType(c.id)
+                                const type = c.interviewType
                                 const typeCfg = TYPE_COLOURS[type]
                                 const screening = screeningMap[c.id]
                                 const isPending = !screening || screening.status === 'initiated'
@@ -534,6 +530,7 @@ export function SchedulesClient({ jobs, candidateRows, screeningRows }: Schedule
                                                     {/* External link to detail page */}
                                                     <Link
                                                         href={`/dashboard/candidates/${c.id}`}
+                                                        aria-label="Open candidate details"
                                                         className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center
                               text-[#9CA3AF] hover:text-[#6C47FF] hover:bg-[#EEF0FF] transition-all"
                                                     >

@@ -16,6 +16,7 @@ import {
 import { eq, desc, inArray } from 'drizzle-orm'
 import { SchedulesClient } from '@/components/dashboard/schedules-client'
 import type { InterviewSummary } from '@/lib/interview/types'
+import type { QuestionScore } from '@/lib/db/schema/screenings'
 
 export default async function SchedulesPage() {
     const { userId: clerkId } = await auth()
@@ -45,6 +46,7 @@ export default async function SchedulesPage() {
             email: candidates.email,
             jobId: candidates.jobId,
             status: candidates.status,
+            interviewType: candidates.interviewType,
             createdAt: candidates.createdAt,
         })
         .from(candidates)
@@ -59,7 +61,7 @@ export default async function SchedulesPage() {
         status: string
         score: number | null
         callDurationSecs: number | null
-        scoreBreakdown: unknown
+        scoreBreakdown: QuestionScore[] | null
         updatedAt: Date
     }[] = []
 
@@ -92,6 +94,7 @@ export default async function SchedulesPage() {
                 email: c.email,
                 jobId: c.jobId,
                 status: c.status,
+                interviewType: c.interviewType,
                 createdAt: c.createdAt.toISOString(),
             }))}
             screeningRows={screeningRows.map(s => ({
@@ -101,7 +104,20 @@ export default async function SchedulesPage() {
                 status: s.status,
                 score: s.score,
                 callDurationSecs: s.callDurationSecs,
-                summary: s.scoreBreakdown as InterviewSummary | null,
+                summary: s.scoreBreakdown ? {
+                    overallScore: s.score ?? 0,
+                    recommendation: 'maybe', // Default recommendation when no summary exists
+                    summary: '',
+                    strengths: [],
+                    concerns: [],
+                    questionScores: s.scoreBreakdown.map(q => ({
+                        question: q.question,
+                        answer: '', // Not available in the schema
+                        score: q.score,
+                        notes: q.rationale,
+                    })),
+                    generatedAt: s.updatedAt.toISOString(),
+                } : null,
                 updatedAt: s.updatedAt.toISOString(),
             }))}
         />

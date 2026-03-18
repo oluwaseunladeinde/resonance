@@ -40,7 +40,14 @@ export async function syncUser(): Promise<User | null> {
     if (existing.length > 0) return existing[0]
 
     // Not in DB yet — fetch full profile from Clerk and insert
-    const clerkUser = await currentUser()
+    let clerkUser = await currentUser()
+
+    // Handle race condition: if currentUser() returns null, retry once after a short delay
+    if (!clerkUser) {
+        await new Promise(resolve => setTimeout(resolve, 200)) // 200ms delay
+        clerkUser = await currentUser()
+    }
+
     if (!clerkUser) return null
 
     const primaryEmail =
@@ -58,7 +65,7 @@ export async function syncUser(): Promise<User | null> {
         .values({
             clerkId: clerkUser.id,
             email: primaryEmail,
-            name: fullName,
+            name: fullName || '',
             avatarUrl: clerkUser.imageUrl ?? null,
         })
         .onConflictDoNothing()

@@ -22,6 +22,19 @@ export const candidateStatusEnum = pgEnum('candidate_status', [
 ])
 
 /**
+ * interviewType enum
+ * ---------------------------------------------------------------------------
+ * Screening  — Initial AI screening call
+ * Technical  — Technical assessment round
+ * HR / Final — Final HR/cultural fit interview
+ */
+export const interviewTypeEnum = pgEnum('interview_type', [
+    'Screening',
+    'Technical',
+    'HR / Final',
+])
+
+/**
  * candidates
  * ---------------------------------------------------------------------------
  * One row per imported candidate, scoped to a specific job.
@@ -47,6 +60,7 @@ export const candidates = pgTable('candidates', {
     linkedinUrl: text('linkedin_url'),
     notes: text('notes'),
     status: candidateStatusEnum('status').notNull().default('pending'),
+    interviewType: interviewTypeEnum('interview_type').notNull().default('Screening'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
