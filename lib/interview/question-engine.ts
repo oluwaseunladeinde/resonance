@@ -22,12 +22,6 @@ export type InterviewQuestion = {
 
 // ─── Template banks ──────────────────────────────────────────────────────────
 
-const GREETING = (name: string, jobTitle: string) =>
-    `Hi ${name}, welcome! I'm your AI interviewer from Resonance. ` +
-    `We're here today to chat about the ${jobTitle} position. ` +
-    `This will take around 20 to 30 minutes. I'll ask you a series of questions, ` +
-    `and please take your time with each answer. Ready to begin? Let's get started!`
-
 const BACKGROUND_QUESTIONS = [
     "Could you start by introducing yourself and giving me a brief overview of your background?",
     "Can you walk me through your most recent role and what your day-to-day responsibilities looked like?",
@@ -168,47 +162,79 @@ function pickRandom<T>(arr: T[], count: number): T[] {
 
 // ─── Main export ──────────────────────────────────────────────────────────────
 
+export type InterviewScriptOptions = {
+    interviewerName?: string   // from AI prompt settings, default "Alicia"
+    closingMessage?: string   // from AI prompt settings, default built-in
+    questionCounts?: {
+        screening?: number
+        technical?: number
+        hr?: number
+    }
+    interviewType?: 'screening' | 'technical' | 'hr'
+}
+
 export function generateInterviewScript(
     candidateName: string,
     jobTitle: string,
     description: string | null,
+    options: InterviewScriptOptions = {},
 ): InterviewQuestion[] {
+    const {
+        interviewerName = 'Alicia',
+        closingMessage,
+        questionCounts = {},
+        interviewType = 'screening',
+    } = options
+
     const category = detectRoleCategory(jobTitle, description)
     const roleBank = ROLE_BANKS[category] ?? ROLE_BANKS['engineering']
+
+    // Question counts per type from settings (with hard defaults)
+    const targetCounts = {
+        screening: questionCounts.screening ?? 6,
+        technical: questionCounts.technical ?? 8,
+        hr: questionCounts.hr ?? 5,
+    }
+    const targetTotal = targetCounts[interviewType]
+
+    // Distribute questions: background(2) + role-specific + behavioural(2) + closing(1)
+    // role-specific fills the remaining slots
+    const fixedCount = 2 + 2 + 1  // background + behavioural + closing
+    const roleCount = Math.max(1, targetTotal - fixedCount)
 
     const questions: InterviewQuestion[] = []
     let id = 0
 
-    // 1. Greeting (always first — not a "question", sets tone)
-    questions.push({
-        id: id++,
-        text: GREETING(candidateName, jobTitle),
-        category: 'greeting',
-    })
+    // 1. Greeting — uses the AI interviewer name from settings
+    const greeting =
+        `Hi ${candidateName}, welcome! I'm ${interviewerName}, your AI interviewer from Resonance. ` +
+        `We're here today to chat about the ${jobTitle} position. ` +
+        `This will take around 20 to 30 minutes. I'll ask you a series of questions, ` +
+        `and please take your time with each answer. Ready to begin? Let's get started!`
 
-    // 2. Background — pick 2
+    questions.push({ id: id++, text: greeting, category: 'greeting' })
+
+    // 2. Background — always 2
     pickRandom(BACKGROUND_QUESTIONS, 2).forEach(text => {
         questions.push({ id: id++, text, category: 'background' })
     })
 
-    // 3. Role-specific — pick 3
-    pickRandom(roleBank, 3).forEach(text => {
+    // 3. Role-specific — fills remaining slots
+    pickRandom(roleBank, roleCount).forEach(text => {
         questions.push({ id: id++, text, category: 'technical' })
     })
 
-    // 4. Behavioural — pick 2
+    // 4. Behavioural — always 2
     pickRandom(BEHAVIOURAL_QUESTIONS, 2).forEach(text => {
         questions.push({ id: id++, text, category: 'behavioural' })
     })
 
-    // 5. Closing — always last
-    questions.push({
-        id: id++,
-        text: pickRandom(CLOSING_QUESTIONS, 1)[0],
-        category: 'closing',
-    })
+    // 5. Closing — always last, uses custom closing if provided
+    const closing = closingMessage?.trim()
+        ? closingMessage.trim()
+        : pickRandom(CLOSING_QUESTIONS, 1)[0]
+
+    questions.push({ id: id++, text: closing, category: 'closing' })
 
     return questions
-    // Total: 1 greeting + 2 background + 3 technical + 2 behavioural + 1 closing = 9 exchanges
-    // Substantive questions (excluding greeting): 8
 }

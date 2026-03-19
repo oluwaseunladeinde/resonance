@@ -25,14 +25,19 @@ type GenerateSummaryInput = {
     jobDescription: string | null
     transcript: TranscriptTurn[]
     callDurationSecs: number
+    customSystemPrompt?: string   // from AI prompt settings — prepended to evaluation prompt
+    interviewTone?: string   // used to adjust evaluation framing
 }
 
 // ─── Build the prompt ─────────────────────────────────────────────────────────
 
 function buildPrompt(input: GenerateSummaryInput): string {
-    const { candidateName, jobTitle, jobDescription, transcript, callDurationSecs } = input
+    const {
+        candidateName, jobTitle, jobDescription,
+        transcript, callDurationSecs,
+        customSystemPrompt, interviewTone,
+    } = input
 
-    // Extract Q&A pairs from transcript (skip greeting)
     const pairs: { question: string; answer: string }[] = []
     let lastQuestion = ''
 
@@ -51,15 +56,30 @@ function buildPrompt(input: GenerateSummaryInput): string {
 
     const durationMins = Math.round(callDurationSecs / 60)
 
-    return `You are an expert recruiter evaluating a candidate's AI screening interview.
+    // Custom prompt overrides the system persona block if provided
+    const systemBlock = customSystemPrompt?.trim()
+        ? customSystemPrompt.trim()
+        : `You are an expert recruiter evaluating a candidate's AI screening interview.`
+
+    // Tone adjustment sentence
+    const toneNote = interviewTone === 'friendly'
+        ? 'Use an encouraging, empathetic tone in your assessment.'
+        : interviewTone === 'formal'
+            ? 'Use precise, formal language throughout your assessment.'
+            : interviewTone === 'conversational'
+                ? 'Use a clear, conversational tone in your assessment.'
+                : 'Be direct and objective in your assessment.'
+
+    return `${systemBlock}
 
 CANDIDATE: ${candidateName}
 ROLE: ${jobTitle}
-${jobDescription ? `JOB DESCRIPTION: ${jobDescription}\n` : ''}
-INTERVIEW DURATION: ${durationMins} minutes
+${jobDescription ? `JOB DESCRIPTION: ${jobDescription}\n` : ''}INTERVIEW DURATION: ${durationMins} minutes
 
 TRANSCRIPT:
 ${qaPairs}
+
+${toneNote}
 
 Evaluate this candidate and respond ONLY with a valid JSON object — no markdown, no code fences, no preamble. Use exactly this structure:
 
@@ -91,7 +111,7 @@ Recommendation guidelines:
 - maybe:      Score 45–64, potential but significant gaps
 - no:         Score < 45, does not meet minimum requirements
 
-Be direct and honest. Recruiters rely on this to make decisions.`
+Recruiters rely on this to make decisions.`
 }
 
 // ─── Main export ─────────────────────────────────────────────────────────────
